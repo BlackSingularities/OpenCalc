@@ -1,14 +1,27 @@
-# OpenCalc
+<!-- header:start -->
+<h1 align="center">OpenCalc</h1>
 
-<!-- posters:start -->
 <p align="center">
-  <img src="docs/posters/android.png" alt="OpenCalc – Android" width="460">
+  <a href="https://redzikowski.com/portfolio/opencalc"><img src="docs/readme/icon.png" alt="OpenCalc" width="128" height="128"></a>
 </p>
 
-<p align="center"><a href="https://redzikowski.com/portfolio/opencalc">redzikowski.com/portfolio/opencalc</a></p>
-<!-- posters:end -->
+<p align="center">
+  <strong>Kalkulator naukowy z wykresami funkcji, przelicznikami jednostek i kilkunastoma narzędziami matematycznymi i codziennymi.</strong><br>
+  <em>Kalkulator naukowy z wykresami funkcji, przelicznikami jednostek i kilkunastoma narzędziami matematycznymi i codziennymi.</em>
+</p>
 
-<img src="artwork/app-icon.png" alt="OpenCalc" width="128" />
+<p align="center">
+  <a href="https://redzikowski.com/portfolio/opencalc"><img alt="download" src="https://img.shields.io/github/v/release/BlackSingularities/OpenCalc?label=download&color=fe7d37&filter=v*"></a>
+  <a href="https://buycoffee.to/adamredzikowski"><img alt="support buycoffee.to" src="https://img.shields.io/badge/support-buycoffee.to-ff5f5f"></a>
+  <img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-34A853">
+</p>
+
+<p align="center">
+  <img src="docs/readme/screenshot-1.webp" alt="OpenCalc – Kalkulator (Android)" width="260">
+  <img src="docs/readme/screenshot-2.webp" alt="OpenCalc – Wykresy (Android)" width="260">
+  <img src="docs/readme/screenshot-3.webp" alt="OpenCalc – Waluty NBP (Android)" width="260">
+</p>
+<!-- header:end -->
 
 **Kalkulator naukowy, wykresy, przeliczniki jednostek i kilkanaście narzędzi w jednej aplikacji na Androida.** Czarno-biały interfejs w stylu OpenPDF, bez reklam, śledzenia i konta – wszystko liczy się w telefonie.
 
@@ -36,3 +49,13 @@ Budowanie i publikacja odbywają się wyłącznie po wypchnięciu tagu `vX.Y.Z` 
 
 ---
 Pomysł i wykonanie: **Adam Rędzikowski** · [redzikowski.com](https://redzikowski.com) · [Postaw kawę](https://buycoffee.to/adamredzikowski)
+
+## Plakaty
+
+<!-- posters:start -->
+<p align="center">
+  <img src="docs/posters/android.png" alt="OpenCalc – Android" width="460">
+</p>
+
+<p align="center"><a href="https://redzikowski.com/portfolio/opencalc">redzikowski.com/portfolio/opencalc</a></p>
+<!-- posters:end -->
