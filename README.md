@@ -7,7 +7,7 @@
 
 <p align="center">
   <strong>Kalkulator naukowy z wykresami funkcji, przelicznikami jednostek i kilkunastoma narzędziami matematycznymi i codziennymi.</strong><br>
-  <em>Kalkulator naukowy z wykresami funkcji, przelicznikami jednostek i kilkunastoma narzędziami matematycznymi i codziennymi.</em>
+  <em>A scientific calculator with function graphs, unit converters and over a dozen maths and everyday tools.</em>
 </p>
 
 <p align="center">
