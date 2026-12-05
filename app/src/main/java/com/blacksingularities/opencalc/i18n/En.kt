@@ -491,6 +491,7 @@ object En {
         "Napisz do autora" to "Write to the author",
         "Postaw kawę" to "Buy me a coffee",
         "Wesprzyj rozwój na buycoffee.to" to "Support development on buycoffee.to",
+        "Wesprzyj rozwój przez PayPal" to "Support development via PayPal",
         "Pomysł i wykonanie: {} · redzikowski.com" to "Idea and development: {} · redzikowski.com",
         "Równania" to "Equations",
         "Kwadratowe, sześcienne, układy 2×2 i 3×3" to "Quadratic, cubic, 2×2 and 3×3 systems",

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Coffee
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
@@ -50,6 +51,7 @@ import com.blacksingularities.opencalc.ui.theme.ThemeMode
 const val AUTHOR = "Adam Rędzikowski"
 const val AUTHOR_URL = "https://redzikowski.com"
 const val COFFEE_URL = "https://buycoffee.to/adamredzikowski"
+const val PAYPAL_URL = "https://paypal.me/AdamRedzikowski"
 
 @Composable
 fun MoreScreen(vm: AppViewModel) {
@@ -151,6 +153,7 @@ fun MoreScreen(vm: AppViewModel) {
                 ActionLine(Icons.Rounded.BugReport, com.blacksingularities.opencalc.feedback.FeedbackText.entryTitle, com.blacksingularities.opencalc.feedback.FeedbackText.entrySubtitle) { open() }
             }
             ActionLine(Icons.Rounded.Coffee, "Postaw kawę", "Wesprzyj rozwój na buycoffee.to") { uri.openUri(COFFEE_URL) }
+            ActionLine(Icons.Rounded.Payments, "PayPal", "Wesprzyj rozwój przez PayPal") { uri.openUri(PAYPAL_URL) }
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 20.dp), horizontalArrangement = Arrangement.Center) {
             Text("Pomysł i wykonanie: $AUTHOR · redzikowski.com", color = Palette.TextFaint, fontSize = 11.sp)
