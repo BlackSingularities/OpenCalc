@@ -1,5 +1,9 @@
 # Historia zmian
 
+## 1.2.3
+
+- Obok „Postaw kawę” jest teraz także link PayPal do wsparcia rozwoju.
+
 ## 1.2.2
 
 - Ikona aplikacji bez tła: na ekranie głównym widać sam kolorowy emblemat, spójnie z trybem „Bez tła” w OpenDesktop.
