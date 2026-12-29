@@ -73,6 +73,7 @@ import com.blacksingularities.opencalc.engine.KeyPoint
 import com.blacksingularities.opencalc.engine.Node
 import com.blacksingularities.opencalc.engine.NumberStyle
 import com.blacksingularities.opencalc.engine.Parser
+import com.blacksingularities.opencalc.engine.stackSafe
 import com.blacksingularities.opencalc.engine.PointKind
 import com.blacksingularities.opencalc.engine.evaluate
 import com.blacksingularities.opencalc.engine.niceStep
@@ -98,6 +99,10 @@ private class Region(val color: Color, val test: (Double, Double) -> Boolean)
 /** Wynik parsowania jednego wiersza: dokładnie jedna z postaci albo błąd. */
 private class Parsed(val fn: Func? = null, val curve: Curve? = null, val region: Region? = null, val error: String? = null)
 
+/** Granice powiększenia (jednostek na piksel); dalej podziałka osi wykracza poza dokładność liczb. */
+private const val MIN_UNIT = 1e-7
+private const val MAX_UNIT = 1e5
+
 private val KIND_LABEL = mapOf(
     GraphKind.FUNCTION to "f(x)",
     GraphKind.PARAMETRIC to "x(t), y(t)",
@@ -115,15 +120,15 @@ private val KIND_NAME = mapOf(
 /** Funkcja jednej zmiennej o kilku nazwach (t i θ), błędy dziedziny dają NaN. */
 private fun fnOf(node: Node, names: List<String>): (Double) -> Double = { v ->
     try {
-        node.eval(EvalContext(AngleMode.RAD, names.associateWith { v }))
-    } catch (_: CalcException) {
-        Double.NaN
-    } catch (_: ArithmeticException) {
+        stackSafe { node.eval(EvalContext(AngleMode.RAD, names.associateWith { v })) }
+    } catch (_: Exception) {
         Double.NaN
     }
 }
 
-private fun parseGraph(g: GraphFn, color: Color): Parsed = try {
+private fun parseGraph(raw: GraphFn, color: Color, decimalComma: Boolean): Parsed = try {
+    fun input(s: String) = Fmt.inputExpr(s, decimalComma)
+    val g = raw.copy(expr = input(raw.expr), expr2 = input(raw.expr2), t0 = input(raw.t0), t1 = input(raw.t1))
     when (g.kind) {
         GraphKind.FUNCTION -> Parsed(fn = Func.parse(g.expr.ifBlank { "0" }, AngleMode.RAD))
         GraphKind.PARAMETRIC, GraphKind.POLAR -> {
@@ -158,7 +163,7 @@ private fun parseInequality(text: String, color: Color): Region {
     return Region(color) { x, y ->
         try {
             val c = EvalContext(AngleMode.RAD, mapOf("x" to x, "y" to y))
-            val d = left.eval(c) - right.eval(c)
+            val d = stackSafe { left.eval(c) - right.eval(c) }
             when (op) {
                 '<' -> d < 0
                 '>' -> d > 0
@@ -186,8 +191,9 @@ fun GraphScreen(vm: AppViewModel) {
     val graphColors = Palette.Graph
 
     // Wykresy parsowane raz na zmianę tekstu; błędy pokazujemy pod polem.
-    val parsed = remember(graphs, graphColors) {
-        graphs.map { g -> parseGraph(g, graphColors[g.color % graphColors.size]) }
+    val comma = vm.settings.style.decimalComma
+    val parsed = remember(graphs, graphColors, comma) {
+        graphs.map { g -> parseGraph(g, graphColors[g.color % graphColors.size], comma) }
     }
     val plots = remember(parsed, graphs) {
         buildList {
@@ -234,7 +240,7 @@ fun GraphScreen(vm: AppViewModel) {
                             // Powiększenie wokół punktu między palcami.
                             val wx = cx + (centroid.x - w / 2) * unit
                             val wy = cy - (centroid.y - h / 2) * unit
-                            val newUnit = (unit / zoom).coerceIn(1e-7, 1e5)
+                            val newUnit = (unit / zoom).coerceIn(MIN_UNIT, MAX_UNIT)
                             cx = wx - (centroid.x - w / 2) * newUnit - pan.x * newUnit
                             cy = wy + (centroid.y - h / 2) * newUnit + pan.y * newUnit
                             unit = newUnit
@@ -371,8 +377,8 @@ fun GraphScreen(vm: AppViewModel) {
             Row(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
                 GlassButton(Icons.Rounded.TableChart, "Tabela wartości", table) { table = !table }
                 GlassButton(Icons.Rounded.Insights, "Analiza: miejsca zerowe, ekstrema, przecięcia", analyze) { analyze = !analyze }
-                GlassButton(Icons.Rounded.ZoomIn, "Przybliż", false) { unit /= 1.5 }
-                GlassButton(Icons.Rounded.ZoomOut, "Oddal", false) { unit *= 1.5 }
+                GlassButton(Icons.Rounded.ZoomIn, "Przybliż", false) { unit = (unit / 1.5).coerceIn(MIN_UNIT, MAX_UNIT) }
+                GlassButton(Icons.Rounded.ZoomOut, "Oddal", false) { unit = (unit * 1.5).coerceIn(MIN_UNIT, MAX_UNIT) }
                 GlassButton(Icons.Rounded.CenterFocusStrong, "Wyśrodkuj", false) { cx = 0.0; cy = 0.0; unit = 0.02; trace = null }
             }
             Text(

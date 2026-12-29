@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /**
  * Aktualizacje z GitHub Releases: sprawdzenie najnowszego wydania, pobranie APK i instalacja
@@ -89,7 +90,7 @@ object UpdateManager {
     suspend fun download(context: Context, info: ReleaseInfo, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val target = File(dir, "OpenCalc-${info.version}.apk")
+        val target = File(dir, "OpenCalc.apk")
         val part = File(dir, target.name + ".part")
         val conn = (URL(info.assetUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
@@ -97,6 +98,7 @@ object UpdateManager {
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "OpenCalc/" + BuildConfig.VERSION_NAME)
         }
+        val sha = MessageDigest.getInstance("SHA-256")
         try {
             if (conn.responseCode !in 200..299) error("Pobieranie nie powiodło się (${conn.responseCode})")
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: info.sizeBytes
@@ -110,6 +112,7 @@ object UpdateManager {
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
+                        sha.update(buf, 0, n)
                         read += n
                         if (total > 0 && read - lastReport > 128 * 1024) {
                             lastReport = read
@@ -117,6 +120,12 @@ object UpdateManager {
                         }
                     }
                 }
+            }
+            // Podpis i tak sprawdza Android przy instalacji; tu wyłapujemy plik ucięty lub podmieniony po drodze.
+            val hash = sha.digest().joinToString("") { "%02x".format(it) }
+            if ((info.sizeBytes > 0 && part.length() != info.sizeBytes) || (info.sha256.isNotEmpty() && hash != info.sha256)) {
+                part.delete()
+                error("Pobrany plik jest uszkodzony – spróbuj ponownie")
             }
             if (!part.renameTo(target)) error("Nie można zapisać pliku aktualizacji")
             onProgress(1f)

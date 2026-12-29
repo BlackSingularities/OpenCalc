@@ -34,7 +34,9 @@ data class Complex(val re: Double, val im: Double = 0.0) {
 
     /** Usuwa śmieci zmiennoprzecinkowe: i² = −1, a nie −1 + 1,2·10⁻¹⁶i. */
     fun clean(): Complex {
-        val scale = maxOf(1.0, abs(re), abs(im))
+        // Resztki po odejmowaniu liczb rzędu 1 mają około 1e-16; mniejsze wartości wpisał użytkownik.
+        val size = maxOf(abs(re), abs(im))
+        val scale = if (size < 1e-18) size else maxOf(1.0, size)
         fun c(v: Double) = if (abs(v) < 1e-13 * scale) 0.0 else v
         return Complex(c(re), c(im))
     }

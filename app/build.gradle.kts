@@ -43,8 +43,12 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (keystorePath != null && file(keystorePath).exists()) {
                 signingConfigs.getByName("release")
-            } else {
+            } else if (System.getenv("CI") == null) {
+                // Tylko lokalnie: wersja do sprawdzenia na własnym telefonie.
                 signingConfigs.getByName("debug")
+            } else {
+                // W CI brak klucza nie może po cichu dać APK z kluczem debug – nie zainstalowałby się jako aktualizacja.
+                null
             }
         }
         debug {
@@ -96,5 +100,5 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20260719")
 }

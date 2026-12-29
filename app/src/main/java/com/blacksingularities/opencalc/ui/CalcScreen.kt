@@ -142,8 +142,8 @@ fun CalcScreen(vm: AppViewModel) {
             // Tablet poziomo: wyświetlacz na całą szerokość u góry, pod nim pasek narzędzi,
             // a na dole funkcje naukowe i klawiatura podstawowa obok siebie, równej wysokości.
             val avail = maxHeight - 16.dp - toolbarH
-            val keyH = ((avail - 140.dp - 40.dp) / 5.7f).coerceIn(44.dp, 92.dp)
-            val padH = keyH * 5.7f + 40.dp
+            val keyH = ((avail - 140.dp - 32.dp) / 5f).coerceIn(44.dp, 92.dp)
+            val padH = keyH * 5f + 32.dp
             val sciRows = if (swipe) 2 else 5
             val sciGap = if (swipe) 6.dp else 5.dp
             val sciH = ((padH - sciGap * (sciRows - 1)) / sciRows).coerceAtMost(if (swipe) keyH * 1.3f else keyH)
@@ -176,17 +176,17 @@ fun CalcScreen(vm: AppViewModel) {
         } else {
             val avail = maxHeight - toolbarH - 14.dp
             val displayMin = if (sciOpen) 104.dp else 148.dp
-            // Wiersze: 5 podstawowych + 0,7 na backspace, a klawisze naukowe mają 0,62 wysokości
+            // Wiersze: 5 podstawowych, a klawisze naukowe mają 0,62 wysokości
             // podstawowego klawisza w 5 wierszach; stałe to odstępy między wierszami.
             // W trybie przesuwanym zamiast pięciu niskich wierszy są dwa wyższe (0,72), bo każdy
             // klawisz mieści trzy podpisy.
             val sciRows = if (swipe) 2 else 5
             val sciRatio = if (swipe) 0.72f else 0.62f
-            val rowsFactor = if (sciOpen) 5.7f + sciRows * sciRatio else 5.7f
-            val gaps = if (sciOpen) 40.dp + 6.dp * sciRows else 40.dp
+            val rowsFactor = if (sciOpen) 5f + sciRows * sciRatio else 5f
+            val gaps = if (sciOpen) 32.dp + 6.dp * sciRows else 32.dp
             val basicH = ((avail - displayMin - gaps) / rowsFactor).coerceIn(40.dp, 88.dp)
             val sciH = (basicH * sciRatio).coerceAtLeast(if (swipe) 40.dp else 28.dp)
-            val padsH = basicH * 5.7f + gaps + (if (sciOpen) sciH * sciRows else 0.dp)
+            val padsH = basicH * 5f + gaps + (if (sciOpen) sciH * sciRows else 0.dp)
             val displayH = (avail - padsH).coerceAtLeast(56.dp)
             // Na bardzo niskich ekranach nawet najmniejsze klawisze mogą nie zmieścić się
             // razem z wyświetlaczem – wtedy całość daje się przewinąć, nic nie jest ucięte.
@@ -321,10 +321,12 @@ private fun AltFormats(vm: AppViewModel, v: Double) {
     val style = vm.settings.style
     val items = remember(v, style) {
         buildList {
+            if (v.isInfinite() || v.isNaN()) return@buildList
             val isInt = v == Math.rint(v) && abs(v) < 9.0e15
             if (!isInt) Fraction.of(v)?.let { f ->
-                add("Ułamek" to f.toString())
-                if (abs(f.num) > f.den) add("Mieszany" to f.mixed())
+                val mark = f.mark(v)
+                add("Ułamek" to mark + f.toString())
+                if (abs(f.num) > f.den) add("Mieszany" to mark + f.mixed())
             }
             if (style.mode != NumMode.SCI) add("Naukowy" to Fmt.number(v, style.copy(mode = NumMode.SCI)))
             if (abs(v) >= 1000 || abs(v) < 0.01) add("Inżynierski" to Fmt.number(v, style.copy(mode = NumMode.ENG)))
@@ -333,7 +335,7 @@ private fun AltFormats(vm: AppViewModel, v: Double) {
                 add("HEX" to (if (l < 0) "−" else "") + java.lang.Long.toHexString(abs(l)).uppercase())
                 if (abs(l) < 1L shl 32) add("BIN" to (if (l < 0) "−" else "") + java.lang.Long.toBinaryString(abs(l)))
                 add("OCT" to (if (l < 0) "−" else "") + java.lang.Long.toOctalString(abs(l)))
-            } else {
+            } else if (abs(v) < 1e9) {
                 add("° ′ ″" to dms(v))
             }
         }
@@ -432,6 +434,7 @@ private fun Toolbar(vm: AppViewModel, onHistory: () -> Unit, onFunctions: () -> 
             "MR" to { vm.memoryRecall() },
             "M+" to { vm.memoryAdd(1) },
             "M−" to { vm.memoryAdd(-1) },
+            "±" to { vm.negate() },
             "→ zm." to onStore,
         ).forEach { (label, action) ->
             Text(
@@ -443,6 +446,7 @@ private fun Toolbar(vm: AppViewModel, onHistory: () -> Unit, onFunctions: () -> 
                 modifier = Modifier
                     .weight(1f)
                     .clip(buttonShape())
+                    .semantics { if (label == "±") contentDescription = spoken(label) }
                     .clickable(onClick = action)
                     .padding(vertical = if (dense) 4.dp else 6.dp),
             )
@@ -461,6 +465,8 @@ private fun ToolIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, desc
 private fun SciPad(vm: AppViewModel, keyH: Dp) {
     val s = vm.second
     val h = vm.hyp
+    // Przy przecinku dziesiętnym argumenty rozdziela średnik – podpis klawisza ma to pokazywać.
+    val separator = if (vm.settings.style.decimalComma) ";" else ","
     fun trig(base: String) = when {
         s && h -> "a${base}h"
         s -> "a$base"
@@ -507,7 +513,7 @@ private fun SciPad(vm: AppViewModel, keyH: Dp) {
             Key("nCr", KeyKind.FN) { vm.insertFunction("nCr") },
             Key("nPr", KeyKind.FN) { vm.insertFunction("nPr") },
             Key("°", KeyKind.FN) { vm.insert("°") },
-            Key(if (s) "gcd" else ",", KeyKind.FN, action = after { if (s) vm.insertFunction("gcd") else vm.insert(",") }),
+            Key(if (s) "gcd" else separator, KeyKind.FN, action = after { if (s) vm.insertFunction("gcd") else vm.insert(",") }),
             Key(if (s) "lcm" else "%", KeyKind.FN, action = after { if (s) vm.insertFunction("lcm") else vm.insert("%") }),
         ),
     )
@@ -576,21 +582,17 @@ private fun BasicPad(vm: AppViewModel, keyH: Dp, swipe: Boolean = false) {
         listOf(digit("4"), digit("5"), digit("6"), Key("−", KeyKind.OP) { vm.insert("−") }.alt(Alt("√") { vm.insert("√(") }, Alt("|x|") { vm.insertFunction("abs") })),
         listOf(digit("1"), digit("2"), digit("3"), Key("+", KeyKind.OP) { vm.insert("+") }.alt(Alt("π") { vm.insert("π") }, Alt("e") { vm.insert("e") })),
         listOf(
-            Key("±", KeyKind.NUM) { vm.negate() }.alt(Alt("Ans") { vm.insert("Ans") }, Alt("M") { vm.memoryRecall() }),
             digit("0").alt(Alt("EE") { vm.insert("E") }, Alt("000") { vm.insert("000") }),
-            Key(dot) { vm.insert(".") }.alt(Alt(if (comma) ";" else ",") { vm.insert(",") }),
+            Key(dot) { vm.insert(".") }.alt(Alt(if (comma) ";" else ",") { vm.insert(",") }, Alt("Ans") { vm.insert("Ans") }),
+            Key("⌫", KeyKind.OP, long = { vm.clear() }) { vm.backspace() },
             Key("=", KeyKind.EQ) { vm.equals() },
         ),
     )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        rows.forEachIndexed { i, row ->
+        rows.forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { k -> KeyButton(vm, k, Modifier.weight(1f).height(keyH), fontSize = (keyH.value * 0.42f).coerceIn(17f, 26f).sp) }
+                row.forEach { k -> KeyButton(vm, k, Modifier.weight(1f).height(keyH), fontSize = (keyH.value * 0.42f).coerceIn(17f, 26f).sp, icon = k.label == "⌫") }
             }
-            if (i == 0) Unit
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            KeyButton(vm, Key("⌫", KeyKind.FN, long = { vm.clear() }) { vm.backspace() }, Modifier.weight(1f).height(keyH * 0.7f), fontSize = 20.sp, icon = true)
         }
     }
 }

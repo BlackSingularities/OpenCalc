@@ -40,6 +40,8 @@ object Fmt {
         if (v.signum() == 0) return "0"
         val exp = v.precision() - v.scale() - 1
         val mode = when {
+            // Tysiące zer nie zmieszczą się na ekranie, a miliard – w pamięci.
+            style.mode == NumMode.FIXED && abs(exp) > 1000 -> NumMode.SCI
             style.mode != NumMode.AUTO -> style.mode
             exp >= 15 || exp < -9 -> NumMode.SCI
             else -> NumMode.FIXED
@@ -79,7 +81,8 @@ object Fmt {
 
     /** Liczba do wstawienia z powrotem do wyrażenia (zawsze z kropką, bez spacji). */
     fun plain(v: Double): String {
-        if (v.isNaN() || v.isInfinite()) return "0"
+        if (v.isNaN()) return "0"
+        if (v.isInfinite()) return if (v < 0) "-∞" else "∞"
         if (v == Math.rint(v) && abs(v) < 1e15) return v.toLong().toString()
         val bd = BigDecimal(v).round(MathContext(15, RoundingMode.HALF_EVEN)).stripTrailingZeros()
         val a = abs(v)
@@ -103,6 +106,20 @@ object Fmt {
 
     fun money(v: Double, style: NumberStyle = NumberStyle(), currency: String = "zł") = short(v, 2, style) + " " + currency
 
+    /**
+     * Wyrażenie z pola tekstowego: przy przecinku dziesiętnym „0,5x” to 0.5x. Zapis poprawny już
+     * z przecinkiem jako separatorem (max(1,2), także w zapisanych wykresach) zostaje bez zmian;
+     * średnik w tekście przesądza, że to on rozdziela argumenty.
+     */
+    fun inputExpr(text: String, decimalComma: Boolean): String {
+        if (!decimalComma || ',' !in text) return text
+        return Regex("[^=<>≤≥]+").replace(text) { m ->
+            val side = m.value
+            val valid = ';' !in side && runCatching { Parser.parse(side, setOf("x", "y", "t", "θ")) }.isSuccess
+            if (valid) side else side.replace(Regex("(?<=\\d),(?=\\d)"), ".")
+        }
+    }
+
     /** Wyrażenie wpisane w kalkulatorze w zapisie wybranym przez użytkownika (przecinek dziesiętny). */
     fun displayExpr(expr: String, decimalComma: Boolean): String =
         if (!decimalComma) expr else buildString(expr.length) {
@@ -119,6 +136,9 @@ object Fmt {
 /** Przybliżenie ułamkiem zwykłym (ułamki łańcuchowe), np. 0.375 → 3/8. */
 data class Fraction(val num: Long, val den: Long) {
     override fun toString() = if (den == 1L) "$num" else "$num/$den"
+
+    /** „≈ ”, gdy ułamek jest tylko przybliżeniem (π to nie 208341/66317), a pusty napis, gdy dokładny. */
+    fun mark(v: Double) = if (abs(v - num.toDouble() / den) <= 1e-14 * abs(v)) "" else "≈ "
 
     /** Liczba mieszana: 7/4 → 1 3/4. */
     fun mixed(): String {

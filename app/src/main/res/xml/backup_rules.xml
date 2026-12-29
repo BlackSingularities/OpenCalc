@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 10 i 11: tylko bezpośrednie przenoszenie między telefonami, bez kopii w chmurze. -->
+<full-backup-content>
+    <include domain="sharedpref" path="opencalc.xml" requireFlags="deviceToDeviceTransfer" />
+    <include domain="sharedpref" path="opencalc_widget.xml" requireFlags="deviceToDeviceTransfer" />
+</full-backup-content>

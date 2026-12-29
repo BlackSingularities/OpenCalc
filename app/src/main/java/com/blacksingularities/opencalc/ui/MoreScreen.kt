@@ -123,6 +123,7 @@ fun MoreScreen(vm: AppViewModel) {
         }
         Section("Aktualizacje") {
             SettingSwitch(Icons.Rounded.SystemUpdate, "Sprawdzaj automatycznie", "Co kilka godzin, przy otwarciu aplikacji", s.autoUpdate) { vm.updateSettings(s.copy(autoUpdate = it)) }
+            val updateNow = rememberUpdateAction(vm)
             val status = when (val u = vm.update) {
                 UpdateState.Checking -> "Sprawdzanie…"
                 UpdateState.UpToDate -> "Masz najnowszą wersję"
@@ -135,7 +136,7 @@ fun MoreScreen(vm: AppViewModel) {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(status, color = Palette.TextDim, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                if (vm.update is UpdateState.Available || vm.update is UpdateState.Ready) PillButton("Aktualizuj") { vm.updateNow() }
+                if (vm.update is UpdateState.Available || vm.update is UpdateState.Ready) PillButton("Aktualizuj") { updateNow() }
                 else PillButton("Sprawdź", primary = false) { vm.checkUpdate(silent = false) }
             }
         }

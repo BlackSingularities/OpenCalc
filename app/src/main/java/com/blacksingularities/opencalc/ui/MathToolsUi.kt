@@ -133,7 +133,7 @@ private fun LinearSystem(vm: AppViewModel, n: Int) {
                 val b = DoubleArray(n) { r -> nums[r][n]!! }
                 solveLinear(a, b)
             }
-            res?.forEachIndexed { i, v -> ResultRow(names[i], vm.format(v) + (Fraction.of(v, 10_000)?.takeIf { it.den > 1 }?.let { "  ($it)" } ?: ""), strong = true) }
+            res?.forEachIndexed { i, v -> ResultRow(names[i], vm.format(v) + (Fraction.of(v, 10_000)?.takeIf { it.den > 1 }?.let { "  (${it.mark(v)}$it)" } ?: ""), strong = true) }
             ErrorText(err)
         }
     }
@@ -163,7 +163,8 @@ fun SolverTool(vm: AppViewModel) {
         return
     }
     val isEquation = expr.contains('=')
-    val (roots, err) = attempt { Analysis.solve(expr, angle, a, b) }
+    val input = Fmt.inputExpr(expr, vm.settings.style.decimalComma)
+    val (roots, err) = attempt { Analysis.solve(input, angle, a, b) }
     Section(if (isEquation) "Rozwiązania" else "Miejsca zerowe") {
         ErrorText(err)
         if (roots != null) {
@@ -172,7 +173,7 @@ fun SolverTool(vm: AppViewModel) {
         }
     }
     if (!isEquation) {
-        val (f, ferr) = attempt { Func.parse(expr, angle) }
+        val (f, ferr) = attempt { Func.parse(input, angle) }
         if (f != null) {
             Section("Analiza") {
                 if (x0 != null) {
@@ -181,7 +182,7 @@ fun SolverTool(vm: AppViewModel) {
                     ResultRow("f″(x₀)", vm.format(Analysis.snap(Analysis.secondDerivative({ f(it) }, x0))))
                 }
                 val integral = Analysis.integral({ f(it) }, a, b)
-                ResultRow("∫ f(x) dx od ${vm.format(a)} do ${vm.format(b)}", vm.format(Analysis.snap(integral)), strong = true)
+                ResultRow("∫ f(x) dx od ${vm.format(a)} do ${vm.format(b)}", if (integral.isNaN()) "rozbieżna lub nieokreślona" else vm.format(Analysis.snap(integral)), strong = true)
                 Analysis.extrema({ f(it) }, a, b).take(10).forEach { k ->
                     ResultRow(k.kind.label, "(${vm.format(k.x)}; ${vm.format(Analysis.snap(k.y))})")
                 }
@@ -308,7 +309,7 @@ private fun MatrixView(vm: AppViewModel, m: Matrix) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (c in 0 until m.cols) {
                 val v = m[r, c]
-                val frac = Fraction.of(v, 1000)?.takeIf { it.den > 1 }?.toString()
+                val frac = Fraction.of(v, 1000)?.takeIf { it.den > 1 }?.let { it.mark(v) + it }
                 Text(frac ?: Fmt.number(v, style), color = Palette.Fg, fontFamily = FontFamily.Monospace, fontSize = 15.sp, modifier = Modifier.weight(1f))
             }
         }
@@ -348,7 +349,7 @@ fun BasesTool(vm: AppViewModel) {
         Section("Operacje bitowe") {
             NumField(other, { other = it.uppercase() }, "Druga liczba (${names[base]})", Modifier.fillMaxWidth(), keyboard = kb)
             if (o != null) {
-                val shift = o.toInt().coerceIn(0, 256)
+                val shift = o.coerceIn(BigInteger.ZERO, BigInteger.valueOf(256)).toInt()
                 fun show(v: BigInteger) = v.toString(base).uppercase() + if (base != 10) "  (${v})" else ""
                 ResultRow("A AND B", show(value.and(o)))
                 ResultRow("A OR B", show(value.or(o)))
@@ -400,8 +401,8 @@ fun FractionsTool(vm: AppViewModel) {
         val v = vm.num(dec)
         val f = v?.let { Fraction.of(it, 1_000_000) }
         if (f != null) {
-            ResultRow("Ułamek", f.toString(), strong = true)
-            ResultRow("Liczba mieszana", f.mixed())
+            ResultRow("Ułamek", f.mark(v) + f, strong = true)
+            ResultRow("Liczba mieszana", f.mark(v) + f.mixed())
             ResultRow("Procent", vm.format(v * 100) + "%")
         } else if (v != null) Hint("Brak dokładnego ułamka o mianowniku do miliona")
     }

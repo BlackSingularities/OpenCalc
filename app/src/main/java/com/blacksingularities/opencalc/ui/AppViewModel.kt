@@ -16,13 +16,17 @@ import com.blacksingularities.opencalc.engine.CalcException
 import com.blacksingularities.opencalc.engine.Complex
 import com.blacksingularities.opencalc.engine.Computed
 import com.blacksingularities.opencalc.engine.EvalContext
+import com.blacksingularities.opencalc.engine.ExprEdit
 import com.blacksingularities.opencalc.engine.Fmt
 import com.blacksingularities.opencalc.engine.Functions
 import com.blacksingularities.opencalc.i18n.I18n
 import com.blacksingularities.opencalc.update.UpdateManager
 import com.blacksingularities.opencalc.update.UpdateState
 import com.blacksingularities.opencalc.update.isNewer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Stan całej aplikacji: kalkulator, historia, pamięć, wykresy, ustawienia i aktualizacje. */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -71,6 +75,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var graphs by mutableStateOf(prefs.graphs)
         private set
 
+    /** Podgląd liczony poza wątkiem interfejsu; nowe wyrażenie unieważnia poprzednie obliczenie. */
+    private var previewJob: Job? = null
+
     init {
         I18n.setting = settings.language
         refreshPreview()
@@ -118,27 +125,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun refreshPreview() {
+        previewJob?.cancel()
         val t = expr
-        preview = if (t.isBlank() || evaluated) null else try {
-            val r = compute(t)
-            val f = r.shown(settings.style)
-            // Sama liczba nie potrzebuje podglądu.
-            if (Fmt.displayExpr(t, settings.style.decimalComma) == f || t == r.plain().replace('-', '−')) null else f
-        } catch (_: Exception) {
-            null
+        if (t.isBlank() || evaluated) {
+            preview = null
+            return
+        }
+        val vars = context()
+        val style = settings.style
+        previewJob = viewModelScope.launch {
+            preview = withContext(Dispatchers.Default) {
+                try {
+                    val r = Calc.compute(t, vars)
+                    val f = r.shown(style)
+                    // Sama liczba nie potrzebuje podglądu.
+                    if (Fmt.displayExpr(t, style.decimalComma) == f || t == r.plain().replace('-', '−')) null else f
+                } catch (_: Exception) {
+                    null
+                }
+            }
         }
     }
 
     // ——— Edycja wyrażenia ———
 
-    private fun isOperatorStart(s: String) = s.isNotEmpty() && s[0] in "+−×÷^%!²³⁻)" || s == "mod "
-
     /** Wstawia tekst w miejscu kursora; po „=” cyfra zaczyna nowe działanie, operator kontynuuje wynik. */
     fun insert(s: String) {
         if (evaluated) {
             evaluated = false
-            if (isOperatorStart(s)) {
-                setExpr(expr + s, expr.length + s.length)
+            if (ExprEdit.continuesResult(s)) {
+                val e = ExprEdit.afterResult(expr, s)
+                setExpr(e, e.length)
             } else {
                 setExpr(s, s.length)
             }
@@ -180,7 +197,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val before = expr.substring(0, cursor)
         val after = expr.substring(cursor)
         // Całe nazwy funkcji i Ans usuwane jednym dotknięciem.
-        val token = Regex("([A-Za-z][A-Za-z0-9]*\\(|Ans|mod )$").find(before)?.value
+        val token = Regex("([A-Za-z][A-Za-z0-9]*\\(|Ans|mod)$").find(before)?.value
         val cut = if (token != null && (token.endsWith("(").not() || Functions.find(token.dropLast(1)) != null)) token.length else 1
         setExpr(before.dropLast(cut) + after, cursor - cut)
     }
@@ -212,16 +229,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             setExpr(e, e.length)
             return
         }
-        val before = expr.substring(0, cursor)
-        var start = before.length
-        while (start > 0 && (before[start - 1].isLetterOrDigit() || before[start - 1] == '.' || before[start - 1] in "πφ")) start--
-        val prev = before.getOrNull(start - 1)
-        val prevPrev = before.getOrNull(start - 2)
-        if (prev == '−' && (prevPrev == null || prevPrev in "+−×÷^(")) {
-            setExpr(expr.removeRange(start - 1, start), cursor - 1)
-        } else {
-            setExpr(expr.substring(0, start) + "−" + expr.substring(start), cursor + 1)
-        }
+        val (e, c) = ExprEdit.negate(expr, cursor)
+        setExpr(e, c)
     }
 
     fun setExpression(text: String) {
@@ -238,7 +247,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (v.isNaN()) throw CalcException("Wynik nieokreślony")
             val shown = r.shown(settings.style)
             val item = HistoryItem(expr, shown, if (r.isComplex) Double.NaN else v, System.currentTimeMillis())
-            history = (listOf(item) + history.filterNot { it.expr == expr && !it.pinned }).take(300)
+            // Limit dotyczy tylko nieprzypiętych – przypięte zostają, aż użytkownik je usunie.
+            var kept = 0
+            history = (listOf(item) + history.filterNot { it.expr == expr && !it.pinned }).filter { it.pinned || kept++ < 300 }
             prefs.history = history
             if (!r.isComplex) {
                 ans = v
@@ -253,6 +264,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             cursor = plain.length
             prefs.expression = plain
             evaluated = true
+            previewJob?.cancel()
             preview = null
             error = null
         } catch (e: CalcException) {
@@ -267,7 +279,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun memoryAdd(sign: Int) {
         val v = currentValue() ?: run { message = "Brak wartości do zapamiętania"; return }
-        memory += sign * v
+        val sum = memory + sign * v
+        // Nieskończoność w pamięci psułaby każde następne M+.
+        if (sum.isNaN() || sum.isInfinite()) {
+            message = "Brak wartości do zapamiętania"
+            return
+        }
+        memory = sum
         prefs.memory = memory
         message = "Pamięć: ${format(memory)}"
     }
@@ -360,6 +378,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun checkUpdate(silent: Boolean) {
         if (update is UpdateState.Checking || update is UpdateState.Downloading || update is UpdateState.Installing) return
+        // Automatyczne sprawdzenie bez sieci nie może skasować już znalezionej lub pobranej wersji.
+        val before = update
         update = UpdateState.Checking
         viewModelScope.launch {
             update = try {
@@ -367,12 +387,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 prefs.lastUpdateCheck = System.currentTimeMillis()
                 if (isNewer(info.version, UpdateManager.currentVersion)) {
                     updateBannerHidden = false
-                    UpdateState.Available(info)
+                    if (before is UpdateState.Ready && before.info.version == info.version) before else UpdateState.Available(info)
                 } else {
                     UpdateState.UpToDate
                 }
             } catch (e: Exception) {
-                if (silent) UpdateState.Idle else UpdateState.Failed(e.message ?: "Błąd")
+                if (before is UpdateState.Available || before is UpdateState.Ready) before else if (silent) UpdateState.Idle else UpdateState.Failed(e.message ?: "Błąd")
             }
         }
     }

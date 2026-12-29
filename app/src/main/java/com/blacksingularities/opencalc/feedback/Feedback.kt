@@ -117,10 +117,11 @@ object Feedback {
         val json = JSONObject()
             .put("app", appSlug)
             .put("appName", appName(context))
-            .put("appVersion", appVersion(context))
             .put("platform", if (context.packageManager.hasSystemFeature("android.hardware.type.watch")) "wearos" else "android")
-            .put("locale", Locale.getDefault().toLanguageTag())
+        // Wersja i język to też dane techniczne – bez zgody użytkownika ich nie wysyłamy.
         if (includeDevice) {
+            json.put("appVersion", appVersion(context))
+            json.put("locale", Locale.getDefault().toLanguageTag())
             json.put("os", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             json.put("device", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
         }

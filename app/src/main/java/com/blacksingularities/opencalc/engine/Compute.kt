@@ -29,7 +29,9 @@ object Calc {
      * Liczy wyrażenie tak dokładnie, jak się da: najpierw arytmetyka dziesiętna (0,1 + 0,2 = 0,3,
      * 30! co do cyfry), potem zmiennoprzecinkowa; z jednostką i – na liczbach zespolonych.
      */
-    fun compute(text: String, ctx: EvalContext): Computed {
+    fun compute(text: String, ctx: EvalContext): Computed = stackSafe { run(text, ctx) }
+
+    private fun run(text: String, ctx: EvalContext): Computed {
         val node = Parser.parse(text, ctx.vars.keys)
         if (node.hasImag()) {
             val z = node.cx(ctx).clean()

@@ -41,8 +41,9 @@ class EvalContext(
 ) {
     fun toRad(v: Double) = when (angle) {
         AngleMode.RAD -> v
-        AngleMode.DEG -> v * PI / 180.0
-        AngleMode.GRAD -> v * PI / 200.0
+        // Pełne obroty odejmujemy przed zamianą na radiany – dzięki temu tan(36090°) dalej jest nieokreślony.
+        AngleMode.DEG -> v.rem(360.0) * PI / 180.0
+        AngleMode.GRAD -> v.rem(400.0) * PI / 200.0
     }
 
     fun fromRad(v: Double) = when (angle) {
@@ -56,6 +57,25 @@ class EvalContext(
 
 /** Precyzja dokładnej arytmetyki dziesiętnej (34 cyfry, jak decimal128). */
 val EXACT: MathContext = MathContext.DECIMAL128
+
+/**
+ * Drzewo wyrażenia liczymy rekurencyjnie, a wątki w tle mają na Androidzie około 1 MB stosu.
+ * Długi łańcuch działań może go przepełnić – ma to być błąd wyrażenia, nie zamknięcie aplikacji.
+ */
+inline fun <T> stackSafe(block: () -> T): T = try {
+    block()
+} catch (_: StackOverflowError) {
+    throw CalcException("Zbyt złożone wyrażenie")
+}
+
+/** Największa liczba cyfr, na jakiej liczymy dokładnie; powyżej BigDecimal zająłby całą pamięć. */
+private const val MAX_EXACT_DIGITS = 60_000L
+
+/** Czy rozpisanie liczby cyfra po cyfrze ma rozsądny rozmiar (1E999999999 miałoby miliard cyfr). */
+private fun BigDecimal.expandable(): Boolean {
+    val scale = scale().toLong()
+    return abs(scale) <= MAX_EXACT_DIGITS && abs(precision() - scale) <= MAX_EXACT_DIGITS
+}
 
 /**
  * Węzeł drzewa wyrażenia – parsowanie raz, liczenie wiele razy (wykresy).
@@ -100,10 +120,13 @@ sealed interface Node {
         override fun eval(c: EvalContext) = factorial(a.eval(c))
         override fun exact(c: EvalContext): BigDecimal? {
             val n = a.exact(c) ?: return null
-            if (n.signum() < 0 || n.stripTrailingZeros().scale() > 0 || n > BigDecimal(5000)) return null
+            if (n.signum() < 0 || n.stripTrailingZeros().scale() > 0 || n > BigDecimal(100_000)) return null
             var r = java.math.BigInteger.ONE
-            for (i in 2..n.toInt()) r = r.multiply(java.math.BigInteger.valueOf(i.toLong()))
-            return BigDecimal(r)
+            for (i in 2..minOf(n.toInt(), 5000)) r = r.multiply(java.math.BigInteger.valueOf(i.toLong()))
+            // Dalej wystarcza 40 cyfr: pełny iloczyn miałby setki tysięcy cyfr.
+            var d = BigDecimal(r)
+            for (i in 5001..n.toInt()) d = d.multiply(BigDecimal(i), MathContext(40))
+            return d
         }
         override fun cx(c: EvalContext): Complex {
             val z = a.cx(c)
@@ -145,7 +168,7 @@ sealed interface Node {
                 '*' -> x.multiply(y, EXACT)
                 '/' -> if (y.signum() == 0) throw CalcException("Dzielenie przez zero") else x.divide(y, EXACT)
                 '^' -> exactPower(x, y)
-                'm' -> if (y.signum() == 0) throw CalcException("Dzielenie przez zero") else
+                'm' -> if (y.signum() == 0) throw CalcException("Dzielenie przez zero") else if (!x.expandable() || !y.expandable()) null else
                     x.subtract(y.multiply(x.divide(y, 0, RoundingMode.FLOOR)))
                 else -> null
             }
@@ -176,6 +199,7 @@ sealed interface Node {
         override fun exact(c: EvalContext): BigDecimal? {
             if (fn.name !in EXACT_FNS) return null
             val v = args.map { it.exact(c) ?: return null }
+            if (fn.name in ROUNDING_FNS && !v[0].expandable()) return null
             return when (fn.name) {
                 "abs" -> v[0].abs()
                 "floor" -> v[0].setScale(0, RoundingMode.FLOOR)
@@ -230,6 +254,9 @@ sealed interface Node {
         private companion object {
             val EXACT_FNS = setOf("abs", "floor", "ceil", "trunc", "frac", "round", "sign", "min", "max", "sum", "avg", "re", "im", "conj")
 
+            /** Funkcje, które rozpisują liczbę do jedności. */
+            val ROUNDING_FNS = setOf("floor", "ceil", "trunc", "frac", "round")
+
             /** Funkcje, które dla ujemnych argumentów rzeczywistych mają wynik zespolony. */
             val COMPLEX_ON_NEGATIVE = setOf("sqrt", "ln", "log", "log2", "root")
         }
@@ -271,7 +298,7 @@ object Functions {
         Fn(name, 1, 1, usage, desc) { c, a -> g(c, a[0]) }
 
     private fun trig(name: String, desc: String, g: (Double) -> Double) =
-        f1(name, "$name(x)", desc) { c, x -> cleanTrig(g(c.toRad(x))) }
+        f1(name, "$name(x)", desc) { c, x -> c.toRad(x).let { r -> cleanTrig(g(r), r) } }
 
     private fun arc(name: String, desc: String, g: (Double) -> Double) =
         f1(name, "$name(x)", desc) { c, x -> c.fromRad(g(x)).also { if (it.isNaN()) throw CalcException("Poza dziedziną $name") } }
@@ -281,14 +308,14 @@ object Functions {
         trig("cos", "Cosinus") { cos(it) },
         f1("tan", "tan(x)", "Tangens") { c, x ->
             val r = c.toRad(x)
-            if (abs(cos(r)) < 1e-15) throw CalcException("Tangens nieokreślony") else cleanTrig(tan(r))
+            if (nearZero(cos(r), r)) throw CalcException("Tangens nieokreślony") else cleanTrig(tan(r), r)
         },
         f1("cot", "cot(x)", "Cotangens") { c, x ->
             val r = c.toRad(x)
-            if (abs(sin(r)) < 1e-15) throw CalcException("Cotangens nieokreślony") else cleanTrig(1 / tan(r))
+            if (nearZero(sin(r), r)) throw CalcException("Cotangens nieokreślony") else cleanTrig(1 / tan(r), r)
         },
-        trig("sec", "Secans") { 1 / cos(it) },
-        trig("csc", "Cosecans") { 1 / sin(it) },
+        trig("sec", "Secans") { if (nearZero(cos(it), it)) throw CalcException("Secans nieokreślony") else 1 / cos(it) },
+        trig("csc", "Cosecans") { if (nearZero(sin(it), it)) throw CalcException("Cosecans nieokreślony") else 1 / sin(it) },
         arc("asin", "Arcus sinus") { asin(it) },
         arc("acos", "Arcus cosinus") { acos(it) },
         arc("atan", "Arcus tangens") { atan(it) },
@@ -297,7 +324,7 @@ object Functions {
         f1("sinh", "sinh(x)", "Sinus hiperboliczny") { _, x -> sinh(x) },
         f1("cosh", "cosh(x)", "Cosinus hiperboliczny") { _, x -> cosh(x) },
         f1("tanh", "tanh(x)", "Tangens hiperboliczny") { _, x -> tanh(x) },
-        f1("asinh", "asinh(x)", "Area sinus hiperboliczny") { _, x -> ln(x + sqrt(x * x + 1)) },
+        f1("asinh", "asinh(x)", "Area sinus hiperboliczny") { _, x -> kotlin.math.asinh(x) },
         f1("acosh", "acosh(x)", "Area cosinus hiperboliczny") { _, x ->
             if (x < 1) throw CalcException("acosh wymaga x ≥ 1") else ln(x + sqrt(x * x - 1))
         },
@@ -338,7 +365,7 @@ object Functions {
         Fn("nCr", 2, 2, "nCr(n, k)", "Kombinacje (symbol Newtona)") { _, a -> combinations(a[0], a[1]) },
         Fn("nPr", 2, 2, "nPr(n, k)", "Wariacje bez powtórzeń") { _, a -> permutations(a[0], a[1]) },
         Fn("gcd", 2, -1, "gcd(a, b, …)", "Największy wspólny dzielnik") { _, a -> a.map { integer(it) }.reduce { x, y -> gcd(x, y) }.toDouble() },
-        Fn("lcm", 2, -1, "lcm(a, b, …)", "Najmniejsza wspólna wielokrotność") { _, a -> a.map { integer(it) }.reduce { x, y -> lcm(x, y) }.toDouble() },
+        Fn("lcm", 2, -1, "lcm(a, b, …)", "Najmniejsza wspólna wielokrotność") { _, a -> lcm(a.map { integer(it) }) },
         Fn("min", 1, -1, "min(a, b, …)", "Najmniejsza wartość") { _, a -> a.min() },
         Fn("max", 1, -1, "max(a, b, …)", "Największa wartość") { _, a -> a.max() },
         Fn("sum", 1, -1, "sum(a, b, …)", "Suma") { _, a -> a.sum() },
@@ -350,8 +377,8 @@ object Functions {
         f1("conj", "conj(z)", "Sprzężenie liczby zespolonej") { _, x -> x },
         Fn("rand", 0, 0, "rand()", "Losowa liczba z [0, 1)") { _, _ -> Random.nextDouble() },
         Fn("randint", 2, 2, "randint(a, b)", "Losowa liczba całkowita z [a, b]") { _, a ->
-            val lo = minOf(a[0], a[1]).toLong()
-            val hi = maxOf(a[0], a[1]).toLong()
+            val lo = wholeRange(minOf(a[0], a[1]))
+            val hi = wholeRange(maxOf(a[0], a[1]))
             Random.nextLong(lo, hi + 1).toDouble()
         },
     )
@@ -374,8 +401,18 @@ object Constants {
     )
 }
 
-/** Usuwa śmieci zmiennoprzecinkowe: sin(180°) = 0, a nie 1.2e-16. */
-private fun cleanTrig(v: Double) = if (abs(v) < 1e-14) 0.0 else if (abs(v - Math.rint(v)) < 1e-14) Math.rint(v) else v
+/** Czy sinus lub cosinus kąta [r] jest zerem z dokładnością, na jaką pozwala zapis tego kąta. */
+private fun nearZero(v: Double, r: Double) = abs(v) < 1e-15 * maxOf(1.0, abs(r))
+
+/**
+ * Usuwa śmieci zmiennoprzecinkowe: sin(180°) to 0, sin(30°) to 0,5. Próg zera zależy od kąta [r],
+ * bo z niego bierze się błąd – dzięki temu sinus naprawdę małego kąta zostaje sobą.
+ */
+private fun cleanTrig(v: Double, r: Double): Double {
+    if (abs(v) < 1e-15 * abs(r) && abs(r) > 1) return 0.0
+    val half = Math.rint(v * 2) / 2
+    return if (half != 0.0 && abs(v - half) < 1e-14) half else v
+}
 
 private fun power(x: Double, y: Double): Double {
     if (x < 0 && y != Math.rint(y)) {
@@ -391,14 +428,23 @@ private fun power(x: Double, y: Double): Double {
 fun nthRoot(x: Double, n: Double): Double {
     if (n == 0.0) throw CalcException("Pierwiastek stopnia 0")
     if (x < 0) {
-        if (n == Math.rint(n) && n.toLong() % 2 != 0L) return -(-x).pow(1 / n)
+        if (n == Math.rint(n) && n.toLong() % 2 != 0L) return -nthRoot(-x, n)
         throw CalcException("Parzysty pierwiastek z liczby ujemnej")
     }
-    return x.pow(1 / n)
+    val root = x.pow(1 / n)
+    // 1/3 nie ma dokładnego zapisu, więc ∛1000 wychodzi 9,999…; pełny pierwiastek podajemy dokładnie.
+    val whole = Math.rint(root)
+    return if (whole.pow(n) == x) whole else root
 }
 
 private fun integer(v: Double): Long {
     if (v != Math.rint(v)) throw CalcException("Wymagana liczba całkowita")
+    return wholeRange(v)
+}
+
+/** Powyżej 2⁵³ zapis zmiennoprzecinkowy gubi jedności, więc wynik na liczbach całkowitych byłby przypadkowy. */
+private fun wholeRange(v: Double): Long {
+    if (v.isNaN() || abs(v) > 9_007_199_254_740_992.0) throw CalcException("Za duże liczby")
     return v.toLong()
 }
 
@@ -413,7 +459,9 @@ fun gcd(a: Long, b: Long): Long {
     return x
 }
 
-fun lcm(a: Long, b: Long): Long = if (a == 0L || b == 0L) 0 else abs(a / gcd(a, b) * b)
+fun lcm(values: List<Long>): Double = values.map { java.math.BigInteger.valueOf(it).abs() }
+    .reduce { x, y -> if (x.signum() == 0 || y.signum() == 0) java.math.BigInteger.ZERO else x / x.gcd(y) * y }
+    .toDouble()
 
 fun factorial(v: Double): Double {
     if (v < 0 && v == Math.rint(v)) throw CalcException("Silnia liczby ujemnej")
@@ -450,7 +498,11 @@ fun combinations(n: Double, k: Double): Double {
     if (kk > nn) return 0.0
     val m = minOf(kk, nn - kk)
     var r = 1.0
-    for (i in 1..m) r = r * (nn - m + i) / i
+    for (i in 1..m) {
+        r = r * (nn - m + i) / i
+        // Dalsze czynniki są ≥ 1, więc wynik już się nie zmieni – bez tego pętla trwałaby godzinami.
+        if (r.isInfinite()) break
+    }
     return Math.rint(r)
 }
 
@@ -460,7 +512,10 @@ fun permutations(n: Double, k: Double): Double {
     if (nn < 0 || kk < 0) throw CalcException("nPr wymaga liczb ≥ 0")
     if (kk > nn) return 0.0
     var r = 1.0
-    for (i in 0 until kk) r *= (nn - i)
+    for (i in 0 until kk) {
+        r *= (nn - i)
+        if (r.isInfinite()) break
+    }
     return r
 }
 
@@ -471,13 +526,33 @@ fun permutations(n: Double, k: Double): Double {
  */
 class Parser private constructor(private val src: String, private val variables: Set<String>) {
     private var pos = 0
+    private var depth = 0
+
+    /** Jesteśmy bezpośrednio wewnątrz |…| – kolejna kreska zamyka, a nie zaczyna mnożenia. */
+    private var inAbs = false
+
+    /** Pilnuje zagnieżdżenia: tysiące nawiasów przepełniłyby stos i zamknęły aplikację. */
+    private inline fun <T> nested(block: () -> T): T {
+        if (++depth > MAX_DEPTH) throw CalcException("Zbyt złożone wyrażenie")
+        return block().also { depth-- }
+    }
+
+    private inline fun <T> insideAbs(value: Boolean, block: () -> T): T {
+        val before = inAbs
+        inAbs = value
+        return block().also { inAbs = before }
+    }
 
     companion object {
+        private const val MAX_LENGTH = 2000
+        private const val MAX_DEPTH = 200
+
         fun parse(text: String, variables: Set<String> = emptySet()): Node {
+            if (text.length > MAX_LENGTH) throw CalcException("Zbyt złożone wyrażenie")
             val normalized = normalize(text)
             if (normalized.isBlank()) throw CalcException("Puste wyrażenie")
             val p = Parser(normalized, variables)
-            val node = p.parseExpr()
+            val node = stackSafe { p.parseExpr() }
             p.skipSpaces()
             if (p.pos < p.src.length) {
                 val ch = p.src[p.pos]
@@ -526,20 +601,21 @@ class Parser private constructor(private val src: String, private val variables:
         return false
     }
 
-    private fun parseExpr(): Node {
+    private fun parseExpr(): Node = nested {
         var left = parseTerm()
         while (true) {
             left = when {
                 eat('+') -> Node.Bin('+', left, parseTerm())
                 eat('-') -> Node.Bin('-', left, parseTerm())
-                else -> return left
+                else -> break
             }
         }
+        left
     }
 
     private fun startsOperand(): Boolean {
         val ch = peek() ?: return false
-        return ch.isDigit() || ch == '.' || ch == '(' || ch == '√' || ch == '∛' || ch.isLetter() || ch in "πφτ∞"
+        return ch.isDigit() || ch == '.' || ch == '(' || ch == '√' || ch == '∛' || ch.isLetter() || ch in "πφτ∞" || (ch == '|' && !inAbs)
     }
 
     private fun parseTerm(): Node {
@@ -548,29 +624,27 @@ class Parser private constructor(private val src: String, private val variables:
             left = when {
                 eat('*') -> Node.Bin('*', left, parseUnary())
                 eat('/') -> Node.Bin('/', left, parseUnary())
-                matchWord("mod") -> Node.Bin('m', left, parseUnary())
+                matchMod() -> Node.Bin('m', left, parseUnary())
                 startsOperand() -> Node.Bin('*', left, parsePower())
                 else -> return left
             }
         }
     }
 
-    private fun matchWord(word: String): Boolean {
+    /** Po czynniku „mod” jest zawsze operatorem, także przed literą: 7 mod π, 10 mod sin(30). */
+    private fun matchMod(): Boolean {
         skipSpaces()
-        if (src.startsWith(word, pos, ignoreCase = true)) {
-            val after = pos + word.length
-            if (after >= src.length || !src[after].isLetter()) {
-                pos = after
-                return true
-            }
-        }
-        return false
+        if (!src.startsWith("mod", pos, ignoreCase = true)) return false
+        pos += 3
+        return true
     }
 
-    private fun parseUnary(): Node = when {
-        eat('-') -> Node.Neg(parseUnary())
-        eat('+') -> parseUnary()
-        else -> parsePower()
+    private fun parseUnary(): Node = nested {
+        when {
+            eat('-') -> Node.Neg(parseUnary())
+            eat('+') -> parseUnary()
+            else -> parsePower()
+        }
     }
 
     private fun parsePower(): Node {
@@ -617,13 +691,13 @@ class Parser private constructor(private val src: String, private val variables:
             ch == '(' -> {
                 pos++
                 if (peek() == ')') throw CalcException("Puste nawiasy")
-                val inner = parseExpr()
+                val inner = insideAbs(false) { parseExpr() }
                 if (!eat(')')) throw CalcException("Brak nawiasu zamykającego")
                 return inner
             }
             ch == '|' -> {
                 pos++
-                val inner = parseExpr()
+                val inner = insideAbs(true) { parseExpr() }
                 if (!eat('|')) throw CalcException("Brak zamykającego |")
                 return Node.Call(Functions.find("abs")!!, listOf(inner))
             }
@@ -642,10 +716,11 @@ class Parser private constructor(private val src: String, private val variables:
     }
 
     /** Argument √ bez nawiasu: √2π = √(2)·π, √(x) – zwykły nawias, √-4 – błąd dziedziny. */
-    private fun parsePowerOperand(): Node {
-        if (eat('-')) return Node.Neg(parsePowerOperand())
-        val base = parsePostfix()
-        return if (eat('^')) Node.Bin('^', base, parseUnary()) else base
+    private fun parsePowerOperand(): Node = nested {
+        if (eat('-')) Node.Neg(parsePowerOperand()) else {
+            val base = parsePostfix()
+            if (eat('^')) Node.Bin('^', base, parseUnary()) else base
+        }
     }
 
     private fun parseNumber(): Double {
@@ -697,7 +772,7 @@ class Parser private constructor(private val src: String, private val variables:
             eat('(')
             val args = mutableListOf<Node>()
             if (peek() != ')') {
-                do args += parseExpr() while (eat(','))
+                do args += insideAbs(false) { parseExpr() } while (eat(','))
             }
             if (!eat(')')) throw CalcException("Brak nawiasu w ${fn.name}(")
             if (args.size < fn.minArgs || (fn.maxArgs >= 0 && args.size > fn.maxArgs)) {
@@ -741,4 +816,4 @@ class Parser private constructor(private val src: String, private val variables:
 
 /** Wygodne liczenie tekstu w jednym kroku. */
 fun evaluate(text: String, ctx: EvalContext = EvalContext()): Double =
-    Parser.parse(text, ctx.vars.keys).eval(ctx)
+    Parser.parse(text, ctx.vars.keys).let { stackSafe { it.eval(ctx) } }

@@ -126,7 +126,7 @@ class Matrix(val rows: Int, val cols: Int, val data: Array<DoubleArray> = Array(
         for (i in 0 until rows) {
             var pivot = i
             for (r in i + 1 until rows) if (abs(m[r][i]) > abs(m[pivot][i])) pivot = r
-            if (abs(m[pivot][i]) < 1e-14) return 0.0
+            if (m[pivot][i] == 0.0) return 0.0
             if (pivot != i) {
                 val t = m[pivot]; m[pivot] = m[i]; m[i] = t
                 det = -det
@@ -137,17 +137,21 @@ class Matrix(val rows: Int, val cols: Int, val data: Array<DoubleArray> = Array(
                 for (c in i until cols) m[r][c] -= f * m[i][c]
             }
         }
-        return Analysis.snap(det)
+        // Zero oceniamy względem wielkości wierszy (nierówność Hadamarda), bo sam wyznacznik
+        // macierzy o małych wyrazach też jest mały.
+        val bound = data.fold(1.0) { p, row -> p * sqrt(row.sumOf { it * it }) }
+        return Analysis.tidy(det, bound)
     }
 
     fun inverse(): Matrix {
         if (rows != cols) throw CalcException("Odwrotność tylko dla macierzy kwadratowej")
+        if (determinant() == 0.0) throw CalcException("Macierz osobliwa – brak odwrotności")
         val n = rows
         val a = Array(n) { r -> DoubleArray(2 * n) { c -> if (c < n) data[r][c] else if (c - n == r) 1.0 else 0.0 } }
         for (i in 0 until n) {
             var pivot = i
             for (r in i + 1 until n) if (abs(a[r][i]) > abs(a[pivot][i])) pivot = r
-            if (abs(a[pivot][i]) < 1e-12) throw CalcException("Macierz osobliwa – brak odwrotności")
+            if (a[pivot][i] == 0.0) throw CalcException("Macierz osobliwa – brak odwrotności")
             val t = a[pivot]; a[pivot] = a[i]; a[i] = t
             val p = a[i][i]
             for (c in 0 until 2 * n) a[i][c] /= p
@@ -156,15 +160,16 @@ class Matrix(val rows: Int, val cols: Int, val data: Array<DoubleArray> = Array(
                 for (c in 0 until 2 * n) a[r][c] -= f * a[i][c]
             }
         }
-        return Matrix(n, n, Array(n) { r -> DoubleArray(n) { c -> Analysis.snap(a[r][c + n]) } })
+        return Matrix(n, n, Array(n) { r -> DoubleArray(n) { c -> Analysis.tidy(a[r][c + n]) } })
     }
 
     fun rank(): Int {
         val m = Array(rows) { data[it].copyOf() }
+        val zero = 1e-12 * m.maxOf { row -> row.maxOf { abs(it) } }
         var rank = 0
         for (c in 0 until cols) {
             var pivot = -1
-            for (r in rank until rows) if (abs(m[r][c]) > 1e-10 && (pivot < 0 || abs(m[r][c]) > abs(m[pivot][c]))) pivot = r
+            for (r in rank until rows) if (abs(m[r][c]) > zero && (pivot < 0 || abs(m[r][c]) > abs(m[pivot][c]))) pivot = r
             if (pivot < 0) continue
             val t = m[pivot]; m[pivot] = m[rank]; m[rank] = t
             for (r in 0 until rows) if (r != rank) {
@@ -194,18 +199,21 @@ class Matrix(val rows: Int, val cols: Int, val data: Array<DoubleArray> = Array(
 /** Układ równań liniowych n×n metodą eliminacji Gaussa. */
 fun solveLinear(a: Array<DoubleArray>, b: DoubleArray): DoubleArray {
     val n = b.size
+    if (Matrix(n, n, a).determinant() == 0.0) throw CalcException("Układ sprzeczny lub nieoznaczony")
     val m = Array(n) { r -> DoubleArray(n + 1) { c -> if (c < n) a[r][c] else b[r] } }
     for (i in 0 until n) {
         var pivot = i
         for (r in i + 1 until n) if (abs(m[r][i]) > abs(m[pivot][i])) pivot = r
-        if (abs(m[pivot][i]) < 1e-12) throw CalcException("Układ sprzeczny lub nieoznaczony")
+        if (m[pivot][i] == 0.0) throw CalcException("Układ sprzeczny lub nieoznaczony")
         val t = m[pivot]; m[pivot] = m[i]; m[i] = t
         for (r in 0 until n) if (r != i) {
             val f = m[r][i] / m[i][i]
             for (c in i..n) m[r][c] -= f * m[i][c]
         }
     }
-    return DoubleArray(n) { Analysis.snap(m[it][n] / m[it][it]) }
+    val x = DoubleArray(n) { m[it][n] / m[it][it] }
+    val size = x.maxOf { abs(it) }
+    return DoubleArray(n) { Analysis.tidy(x[it], size) }
 }
 
 /** Rozkład na czynniki pierwsze: 360 → [(2,3), (3,2), (5,1)]. */

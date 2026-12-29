@@ -9,6 +9,8 @@ data class ReleaseInfo(
     val assetUrl: String,
     val sizeBytes: Long,
     val pageUrl: String,
+    /** Suma SHA-256 pliku (małe litery, hex); pusta, gdy serwer jej nie podaje. */
+    val sha256: String = "",
 )
 
 sealed interface UpdateState {
@@ -27,6 +29,7 @@ fun parseRelease(json: String): ReleaseInfo {
     val o = JSONObject(json)
     var url = ""
     var size = 0L
+    var digest = ""
     val assets = o.optJSONArray("assets")
     if (assets != null) {
         for (i in 0 until assets.length()) {
@@ -34,17 +37,20 @@ fun parseRelease(json: String): ReleaseInfo {
             if (a.optString("name").endsWith(".apk")) {
                 url = a.optString("browser_download_url")
                 size = a.optLong("size")
+                digest = a.optString("digest")
                 break
             }
         }
     }
     if (url.isEmpty()) error("Wydanie nie zawiera pliku APK")
+    if (!url.startsWith("https://")) error("Niepoprawny adres aktualizacji")
     return ReleaseInfo(
         version = o.optString("tag_name").removePrefix("v"),
         notes = "",
         assetUrl = url,
         sizeBytes = size,
         pageUrl = "",
+        sha256 = digest.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")?.lowercase().orEmpty(),
     )
 }
 

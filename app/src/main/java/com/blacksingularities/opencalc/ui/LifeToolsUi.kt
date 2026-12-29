@@ -236,7 +236,11 @@ fun DatesTool(vm: AppViewModel) {
         val a = parseDate(from)
         val k = add.trim().replace('−', '-').toLongOrNull()
         if (a != null && k != null) {
-            val r = a.plusDays(k)
+            val r = runCatching { a.plusDays(k) }.getOrNull()
+            if (r == null) {
+                ErrorText("Data poza zakresem")
+                return@Section
+            }
             ResultRow("Data", r.format(dateFmt) + " (${dayName(r)})", strong = true)
             ResultRow("Dzień roku", r.dayOfYear.toString())
             ResultRow("Rok przestępny", if (r.isLeapYear) "tak" else "nie")
@@ -349,6 +353,12 @@ fun HealthTool(vm: AppViewModel) {
     }
 }
 
+/** Kwota bez znaku zaokrąglona do groszy: 1,999 → 2 zł 00 gr. */
+fun splitMoney(v: Double): Pair<Long, Int> {
+    val total = java.math.BigDecimal.valueOf(abs(v)).setScale(2, java.math.RoundingMode.HALF_UP).movePointRight(2).toLong()
+    return total / 100 to (total % 100).toInt()
+}
+
 @Composable
 fun WordsTool(vm: AppViewModel) {
     var text by rememberSaveable { mutableStateOf("1234,56") }
@@ -360,9 +370,8 @@ fun WordsTool(vm: AppViewModel) {
         ErrorText("Maksymalnie 999 bilionów")
         return
     }
-    val whole = abs(v).toLong()
-    val grosze = Math.round((abs(v) - whole) * 100).toInt().coerceIn(0, 99)
-    val sign = if (v < 0) "minus " else ""
+    val (whole, grosze) = splitMoney(v)
+    val sign = if (v < 0 && (whole > 0 || grosze > 0)) "minus " else ""
     if (!I18n.isSource) {
         // Poza polskim – kwota po angielsku, z groszami/centami jako ułamek.
         Section("Słownie") {

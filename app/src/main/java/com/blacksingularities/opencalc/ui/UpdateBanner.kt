@@ -1,5 +1,11 @@
 package com.blacksingularities.opencalc.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,12 +34,28 @@ import com.blacksingularities.opencalc.update.UpdateState
 import kotlin.math.roundToInt
 
 /**
+ * Akcja przycisku aktualizacji. Od Androida 13 najpierw pyta o zgodę na powiadomienia, bo tylko
+ * powiadomieniem aplikacja może dać znać, że nowa wersja jest gotowa. Odmowa niczego nie blokuje.
+ */
+@Composable
+fun rememberUpdateAction(vm: AppViewModel): () -> Unit {
+    val ctx = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.updateNow() }
+    return {
+        val granted = Build.VERSION.SDK_INT < 33 ||
+            ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (granted) vm.updateNow() else ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+}
+
+/**
  * Baner nowej wersji: jednym dotknięciem aplikacja pobiera APK z GitHub Releases i instaluje go
  * (bez przeglądarki). Od Androida 12 kolejne aktualizacje mogą przejść bez potwierdzenia systemu.
  */
 @Composable
 fun UpdateBanner(vm: AppViewModel, modifier: Modifier = Modifier) {
     val u = vm.update
+    val updateNow = rememberUpdateAction(vm)
     AnimatedVisibility(visible = vm.updatePending && !vm.updateBannerHidden, modifier = modifier) {
         val (title, action) = when (u) {
             is UpdateState.Available -> "Nowa wersja ${u.info.version}" to "Aktualizuj"
@@ -69,7 +91,7 @@ fun UpdateBanner(vm: AppViewModel, modifier: Modifier = Modifier) {
                         modifier = Modifier
                             .clip(buttonShape())
                             .background(Palette.Fg)
-                            .clickable { vm.updateNow() }
+                            .clickable { updateNow() }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     )
                 }
