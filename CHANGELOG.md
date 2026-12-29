@@ -1,5 +1,17 @@
 # Historia zmian
 
+## 1.3.0
+
+- Klawisz ⌫ jest teraz w głównej siatce, obok „0” i przecinka; „±” przeniesiony do paska pamięci.
+- Koniec z zawieszaniem: bardzo duże nPr, nCr, mod i głęboko zagnieżdżone nawiasy nie blokują aplikacji ani jej ponownego uruchomienia, a podgląd liczy się w tle.
+- Poprawne wyniki: kwadrat i potęga ujemnego wyniku (−5, x² = 25), lcm dużych liczb, asinh, sec i csc, równania sześcienne i macierze o małych współczynnikach.
+- Całka rozbieżna jest tak opisana, zamiast pokazywać przypadkową liczbę, a ułamek będący przybliżeniem ma znak ≈.
+- Działają zapisy 7 mod π i 2|3| oraz przecinek dziesiętny na wykresach i w analizie funkcji (0,5x).
+- Klawisze mod i ° po „=” liczą dalej od wyniku, „±” działa na nawiasach i funkcjach, a kwota słownie poprawnie zaokrągla grosze.
+- Przypięte obliczenia nie znikają z historii po 300 wpisach.
+- Prywatność: historia nie trafia do kopii w chmurze, a zgłoszenie bez zgody na dane techniczne nie zawiera wersji ani języka.
+- Aktualizacje: kontrola pobranego pliku i pytanie o zgodę na powiadomienia (Android 13+).
+
 ## 1.2.3
 
 - Obok „Postaw kawę” jest teraz także link PayPal do wsparcia rozwoju.
@@ -16,7 +28,7 @@
 
 ## 1.2.0
 
-- Dokładna arytmetyka dziesiętna: 0,1 + 0,2 = 0,3, kwoty i duże silnie (np. 100!) co do cyfry.
+- Dokładna arytmetyka dziesiętna: 0,1 + 0,2 = 0,3, kwoty i duże silnie liczone dokładnie (na ekranie do 15 cyfr znaczących).
 - Liczby zespolone: jednostka i, wyniki w postaci a + bi, funkcje re, im, arg, conj, a √ i ln liczb ujemnych w działaniach z i.
 - Wersja angielska i wybór języka (domyślnie język systemu); kolejne języki dodaje się jednym plikiem słownika.
 - Jasny motyw (do wyboru: jak w systemie, ciemny, jasny).
